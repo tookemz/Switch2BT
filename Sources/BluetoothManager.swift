@@ -161,49 +161,58 @@ final class BluetoothManager: NSObject, ObservableObject {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func decodeInputReport(_ data: Data) -> Switch2DecodedInput? {
-        // Switch 2 BLE input reports carry a 32-bit little-endian button
-        // bitmap at bytes 4...7. Stick pairs are packed as 12-bit X/Y values.
-        guard data.count >= 16 else { return nil }
+    private func decodeInputReport(_ data: Data, kind: ControllerKind) -> Switch2DecodedInput? {
+        // Captured Joy-Con 2 BLE reports use controller-specific headers,
+        // with button flags in bytes 2 and 3 (zero-based).
+        guard data.count >= 4 else { return nil }
 
-        let buttons = UInt32(data[4])
-            | (UInt32(data[5]) << 8)
-            | (UInt32(data[6]) << 16)
-            | (UInt32(data[7]) << 24)
+        let reportHeader = data[1]
+        let buttonByte = data[2]
+        let auxiliaryByte = data[3]
 
-        let buttonMap: [(UInt32, String)] = [
-            (0x00000001, "Y"), (0x00000002, "X"),
-            (0x00000004, "B"), (0x00000008, "A"),
-            (0x00000010, "SR (R)"), (0x00000020, "SL (R)"),
-            (0x00000040, "R"), (0x00000080, "ZR"),
-            (0x00000100, "－"), (0x00000200, "＋"),
-            (0x00000400, "R Stick"), (0x00000800, "L Stick"),
-            (0x00001000, "HOME"), (0x00002000, "CAPTURE"),
-            (0x00004000, "C"), (0x00010000, "D-Pad Down"),
-            (0x00020000, "D-Pad Up"), (0x00040000, "D-Pad Right"),
-            (0x00080000, "D-Pad Left"), (0x00100000, "SR (L)"),
-            (0x00200000, "SL (L)"), (0x00400000, "L"),
-            (0x00800000, "ZL"), (0x01000000, "GR"),
-            (0x02000000, "GL")
-        ]
+        let buttonMap: [(UInt8, String)]
+        let auxiliaryMap: [(UInt8, String)]
+
+        switch kind {
+        case .joyCon2Left:
+            guard reportHeader == 0x1C else { return nil }
+            buttonMap = [
+                (0x01, "D-Pad Down"), (0x02, "D-Pad Right"),
+                (0x04, "D-Pad Left"), (0x08, "D-Pad Up"),
+                (0x10, "L"), (0x20, "ZL"),
+                (0x40, "－"), (0x80, "L3")
+            ]
+            auxiliaryMap = [
+                (0x01, "CAPTURE"), (0x40, "SR (L)"), (0x80, "SL (L)")
+            ]
+
+        case .joyCon2Right:
+            guard reportHeader == 0x18 else { return nil }
+            buttonMap = [
+                (0x01, "B"), (0x02, "A"),
+                (0x04, "Y"), (0x08, "X"),
+                (0x10, "R"), (0x20, "ZR"), (0x40, "＋")
+            ]
+            auxiliaryMap = [
+                (0x01, "HOME"), (0x40, "SR (R)"), (0x80, "SL (R)")
+            ]
+
+        default:
+            // Pro Controller 2 and unknown devices are not mapped yet.
+            return nil
+        }
 
         let pressed = buttonMap.compactMap { mask, name in
-            (buttons & mask) != 0 ? name : nil
+            (buttonByte & mask) != 0 ? name : nil
+        } + auxiliaryMap.compactMap { mask, name in
+            (auxiliaryByte & mask) != 0 ? name : nil
         }
 
-        func stick(at offset: Int) -> String {
-            let packed = UInt32(data[offset])
-                | (UInt32(data[offset + 1]) << 8)
-                | (UInt32(data[offset + 2]) << 16)
-            let x = packed & 0x0FFF
-            let y = (packed >> 12) & 0x0FFF
-            return "X: \(x)  Y: \(y)"
-        }
-
+        // Stick-axis offsets and calibration still need separate validation.
         return Switch2DecodedInput(
             pressedButtons: pressed,
-            leftStick: stick(at: 10),
-            rightStick: stick(at: 13)
+            leftStick: "Not calibrated",
+            rightStick: "Not calibrated"
         )
     }
 
@@ -329,7 +338,7 @@ extension BluetoothManager: CBPeripheralDelegate {
         reportCounts[peripheral.identifier, default: 0] += 1
 
         if characteristic.uuid == CBUUID(string: "ab7de9be-89fe-49ad-828f-118f09df7fd2"),
-           let decoded = decodeInputReport(data) {
+           let decoded = decodeInputReport(data, kind: ControllerKind.identify(peripheral.name ?? "Nintendo controller")) {
             decodedInputs[peripheral.identifier] = decoded
             let state = decoded.pressedButtons.isEmpty ? "None" : decoded.pressedButtons.joined(separator: ", ")
             if lastLoggedButtonStates[peripheral.identifier] != state {
