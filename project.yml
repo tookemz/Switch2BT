@@ -1,0 +1,22 @@
+name: Switch2ControllerBridge
+options:
+  bundleIdPrefix: com.controllerbridge
+  deploymentTarget:
+    iOS: "17.0"
+targets:
+  Switch2ControllerBridge:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.controllerbridge.switch2
+        PRODUCT_NAME: ControllerBridge
+        INFOPLIST_KEY_CFBundleDisplayName: ControllerBridge
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "ControllerBridge uses Bluetooth to discover and inspect nearby game controllers."
+        INFOPLIST_KEY_UIRequiredDeviceCapabilities: bluetooth-le
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGNING_ALLOWED: NO
