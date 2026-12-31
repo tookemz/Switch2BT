@@ -1,78 +1,101 @@
 import SwiftUI
 
 struct ContentView: View {
-    @EnvironmentObject private var bluetooth: BluetoothManager
+    @StateObject private var bluetooth = BluetoothManager()
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("Bluetooth status") {
-                    Label(bluetooth.stateText,
-                          systemImage: bluetooth.stateText == "Bluetooth On" ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right")
-                    HStack {
-                        Button(bluetooth.isScanning ? "Stop scan" : "Scan nearby") {
-                            bluetooth.isScanning ? bluetooth.stopScan() : bluetooth.startScan()
-                        }
-                        .buttonStyle(.borderedProminent)
-                        if bluetooth.selectedName != nil {
-                            Button("Disconnect", role: .destructive) { bluetooth.disconnect() }
-                                .buttonStyle(.bordered)
-                        }
+        NavigationView {
+            VStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Bluetooth status")
+                        .font(.headline)
+                    Text(bluetooth.status)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding()
+                .background(Color(.secondarySystemBackground))
+                .cornerRadius(12)
+
+                HStack {
+                    Button {
+                        bluetooth.startScan()
+                    } label: {
+                        Label("Scan", systemImage: "dot.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
                     }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        bluetooth.stopScan()
+                    } label: {
+                        Label("Stop", systemImage: "stop.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        bluetooth.disconnect()
+                    } label: {
+                        Label("Disconnect", systemImage: "xmark.circle")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
                 }
 
-                Section("Nearby BLE devices (\(bluetooth.devices.count))") {
-                    if bluetooth.devices.isEmpty {
-                        Text("No devices found yet. Press Scan nearby.")
-                            .foregroundStyle(.secondary)
-                    }
-                    ForEach(bluetooth.devices) { device in
+                Text("Nearby devices")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                if bluetooth.devices.isEmpty {
+                    Text("No devices found yet. Tap Scan, then put your controller into Bluetooth pairing mode.")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.vertical, 8)
+                } else {
+                    List(bluetooth.devices) { device in
                         Button {
-                            bluetooth.connect(device)
+                            bluetooth.connect(to: device)
                         } label: {
                             HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(device.name).foregroundStyle(.primary)
-                                    Text(device.id.uuidString)
-                                        .font(.caption2).foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(device.name).foregroundColor(.primary)
+                                    Text("Signal: \(device.rssi) dBm")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
                                 }
                                 Spacer()
-                                Text("\(device.rssi) dBm")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
+                                Image(systemName: "link")
                             }
                         }
                     }
+                    .listStyle(.plain)
                 }
 
-                if let name = bluetooth.selectedName {
-                    Section("Connected: \(name)") {
-                        if bluetooth.discoveredServices.isEmpty {
-                            Text("Discovering GATT services…")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(bluetooth.discoveredServices, id: \.self) { service in
-                                Text(service).font(.caption.monospaced())
-                            }
+                Divider()
+                Text("Activity log")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 5) {
+                        ForEach(Array(bluetooth.logs.enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(.caption2, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .textSelection(.enabled)
                         }
                     }
                 }
-
-                Section {
-                    HStack {
-                        Text("Activity log")
-                        Spacer()
-                        Button("Clear") { bluetooth.clearLog() }
-                            .font(.caption)
-                    }
-                    ForEach(Array(bluetooth.log.enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.system(.caption2, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                }
+                .frame(maxHeight: 170)
+                .padding(8)
+                .background(Color(.secondarySystemBackground))
+                .cornerRadius(10)
             }
-            .navigationTitle("ControllerBridge")
+            .padding()
+            .navigationTitle("Controller Bridge")
         }
     }
 }
