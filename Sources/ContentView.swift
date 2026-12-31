@@ -171,14 +171,12 @@ private struct JoyCon2View: View {
             Text(controller.kind == .joyCon2Left ? "LEFT JOY-CON 2" : "RIGHT JOY-CON 2")
                 .font(.caption.bold())
                 .foregroundColor(.secondary)
-            HStack {
+            HStack(spacing: 5) {
                 ForEach(buttonNames, id: \.self) { name in
-                    Text(name)
-                        .font(.caption2.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    ButtonIndicator(
+                        title: name,
+                        isPressed: isButtonPressed(name)
+                    )
                 }
             }
             InputReportView(controller: controller, verifying: $verifying)
@@ -189,6 +187,19 @@ private struct JoyCon2View: View {
         controller.kind == .joyCon2Left
             ? ["L", "ZL", "－", "◀", "▲", "▼", "▶", "SL", "SR"]
             : ["R", "ZR", "＋", "A", "B", "X", "Y", "SL", "SR"]
+    }
+
+    private func isButtonPressed(_ name: String) -> Bool {
+        let pressed = controller.decodedInput?.pressedButtons ?? []
+        switch name {
+        case "◀": return pressed.contains("D-Pad Left")
+        case "▶": return pressed.contains("D-Pad Right")
+        case "▲": return pressed.contains("D-Pad Up")
+        case "▼": return pressed.contains("D-Pad Down")
+        case "SL": return pressed.contains(where: { $0.hasPrefix("SL") })
+        case "SR": return pressed.contains(where: { $0.hasPrefix("SR") })
+        default: return pressed.contains(name)
+        }
     }
 }
 
@@ -201,28 +212,57 @@ private struct ProController2View: View {
             Text("PRO CONTROLLER 2")
                 .font(.caption.bold())
                 .foregroundColor(.secondary)
-            HStack {
+            HStack(spacing: 5) {
                 ForEach(["＋", "－", "HOME", "CAPTURE"], id: \.self) { name in
-                    Text(name)
-                        .font(.caption2.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                    ButtonIndicator(title: name, isPressed: isButtonPressed(name))
                 }
             }
-            HStack {
-                ForEach(["L", "ZL", "R", "ZR", "A", "B", "X", "Y", "D-PAD"], id: \.self) { name in
-                    Text(name)
-                        .font(.caption2.bold())
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(Color(.tertiarySystemBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 7))
+            HStack(spacing: 5) {
+                ForEach(["L", "ZL", "R", "ZR", "A", "B", "X", "Y"], id: \.self) { name in
+                    ButtonIndicator(title: name, isPressed: isButtonPressed(name))
+                }
+            }
+            HStack(spacing: 5) {
+                ForEach(["D-Pad Up", "D-Pad Left", "D-Pad Down", "D-Pad Right"], id: \.self) { name in
+                    ButtonIndicator(
+                        title: ["D-Pad Up":"↑", "D-Pad Left":"←", "D-Pad Down":"↓", "D-Pad Right":"→"][name] ?? name,
+                        isPressed: isButtonPressed(name)
+                    )
                 }
             }
             InputReportView(controller: controller, verifying: $verifying)
         }
+    }
+
+    private func isButtonPressed(_ name: String) -> Bool {
+        let pressed = controller.decodedInput?.pressedButtons ?? []
+        switch name {
+        case "＋": return pressed.contains("＋")
+        case "－": return pressed.contains("－")
+        case "HOME": return pressed.contains("HOME")
+        case "CAPTURE": return pressed.contains("CAPTURE")
+        default: return pressed.contains(name)
+        }
+    }
+}
+
+private struct ButtonIndicator: View {
+    let title: String
+    let isPressed: Bool
+
+    var body: some View {
+        Text(title)
+            .font(.caption2.bold())
+            .foregroundColor(isPressed ? .white : .primary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(isPressed ? Color.green : Color(.tertiarySystemBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .overlay(
+                RoundedRectangle(cornerRadius: 7)
+                    .stroke(isPressed ? Color.green : Color.clear, lineWidth: 1.5)
+            )
+            .animation(.easeOut(duration: 0.08), value: isPressed)
     }
 }
 
