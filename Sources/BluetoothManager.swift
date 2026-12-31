@@ -51,6 +51,7 @@ final class BluetoothManager: NSObject, ObservableObject {
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var latestReports: [UUID: String] = [:]
     private var reportCounts: [UUID: Int] = [:]
+    private var lastReportLogTimes: [String: Date] = [:]
     private var connectedIDs = Set<UUID>()
 
     override init() {
@@ -269,6 +270,16 @@ extension BluetoothManager: CBPeripheralDelegate {
         latestReports[peripheral.identifier] = hex
         reportCounts[peripheral.identifier, default: 0] += 1
         refreshControllers()
+
+        // Raw input notifications can arrive many times per second. Keep the
+        // live monitor updated, but throttle Activity Log entries so they remain readable.
+        let logKey = "\(peripheral.identifier.uuidString)-\(characteristic.uuid.uuidString)"
+        let now = Date()
+        if let previousLogTime = lastReportLogTimes[logKey],
+           now.timeIntervalSince(previousLogTime) < 1.5 {
+            return
+        }
+        lastReportLogTimes[logKey] = now
         addLog("Report from \(peripheral.name ?? "controller") [\(characteristic.uuid)]: \(hex)")
     }
 }
