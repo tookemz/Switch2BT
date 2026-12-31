@@ -161,59 +161,8 @@ final class BluetoothManager: NSObject, ObservableObject {
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    private func decodeInputReport(_ data: Data, kind: ControllerKind) -> Switch2DecodedInput? {
-        // Captured Joy-Con 2 BLE reports use controller-specific headers,
-        // with button flags in bytes 2 and 3 (zero-based).
-        guard data.count >= 4 else { return nil }
-
-        let reportHeader = data[1]
-        let buttonByte = data[2]
-        let auxiliaryByte = data[3]
-
-        let buttonMap: [(UInt8, String)]
-        let auxiliaryMap: [(UInt8, String)]
-
-        switch kind {
-        case .joyCon2Left:
-            guard reportHeader == 0x1C else { return nil }
-            buttonMap = [
-                (0x01, "D-Pad Down"), (0x02, "D-Pad Right"),
-                (0x04, "D-Pad Left"), (0x08, "D-Pad Up"),
-                (0x10, "L"), (0x20, "ZL"),
-                (0x40, "－"), (0x80, "L3")
-            ]
-            auxiliaryMap = [
-                (0x01, "CAPTURE"), (0x40, "SR (L)"), (0x80, "SL (L)")
-            ]
-
-        case .joyCon2Right:
-            guard reportHeader == 0x18 else { return nil }
-            buttonMap = [
-                (0x01, "B"), (0x02, "A"),
-                (0x04, "Y"), (0x08, "X"),
-                (0x10, "R"), (0x20, "ZR"), (0x40, "＋")
-            ]
-            auxiliaryMap = [
-                (0x01, "HOME"), (0x40, "SR (R)"), (0x80, "SL (R)")
-            ]
-
-        default:
-            // Pro Controller 2 and unknown devices are not mapped yet.
-            return nil
-        }
-
-        let pressed = buttonMap.compactMap { mask, name in
-            (buttonByte & mask) != 0 ? name : nil
-        } + auxiliaryMap.compactMap { mask, name in
-            (auxiliaryByte & mask) != 0 ? name : nil
-        }
-
-        // Stick-axis offsets and calibration still need separate validation.
-        return Switch2DecodedInput(
-            pressedButtons: pressed,
-            leftStick: "Not calibrated",
-            rightStick: "Not calibrated"
-        )
+    private func decodeInputReport(_ data: Data, kind: ControllerKind, characteristicUUID: CBUUID) -> Switch2DecodedInput? {
+        Switch2InputDecoder.decode(data, kind: kind, characteristicUUID: characteristicUUID)
     }
 
     private func inspect(_ peripheral: CBPeripheral) {
@@ -337,8 +286,11 @@ extension BluetoothManager: CBPeripheralDelegate {
         latestReports[peripheral.identifier] = hex
         reportCounts[peripheral.identifier, default: 0] += 1
 
-        if characteristic.uuid == CBUUID(string: "ab7de9be-89fe-49ad-828f-118f09df7fd2"),
-           let decoded = decodeInputReport(data, kind: ControllerKind.identify(peripheral.name ?? "Nintendo controller")) {
+        if let decoded = decodeInputReport(
+            data,
+            kind: ControllerKind.identify(peripheral.name ?? "Nintendo controller"),
+            characteristicUUID: characteristic.uuid
+        ) {
             decodedInputs[peripheral.identifier] = decoded
             let state = decoded.pressedButtons.isEmpty ? "None" : decoded.pressedButtons.joined(separator: ", ")
             if lastLoggedButtonStates[peripheral.identifier] != state {
