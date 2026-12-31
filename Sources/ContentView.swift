@@ -5,82 +5,69 @@ struct ContentView: View {
 
     var body: some View {
         NavigationView {
-            VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Bluetooth status")
-                        .font(.headline)
-                    Text(bluetooth.status)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .padding()
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    statusCard
 
-                HStack {
-                    Button {
-                        bluetooth.startScan()
-                    } label: {
-                        Label("Scan", systemImage: "dot.radiowaves.left.and.right")
-                            .frame(maxWidth: .infinity)
+                    HStack(spacing: 10) {
+                        Button { bluetooth.startScan() } label: {
+                            Label("Scan", systemImage: "dot.radiowaves.left.and.right")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button { bluetooth.stopScan() } label: {
+                            Label("Stop", systemImage: "stop.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.borderedProminent)
 
-                    Button {
-                        bluetooth.stopScan()
-                    } label: {
-                        Label("Stop", systemImage: "stop.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        bluetooth.disconnect()
-                    } label: {
-                        Label("Disconnect", systemImage: "xmark.circle")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.bordered)
-                }
-
-                Text("Nearby devices")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                if bluetooth.devices.isEmpty {
-                    Text("No devices found yet. Tap Scan, then put your controller into Bluetooth pairing mode.")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 8)
-                } else {
-                    List(bluetooth.devices) { device in
-                        Button {
-                            bluetooth.connect(to: device)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(device.name).foregroundColor(.primary)
-                                    Text("Signal: \(device.rssi) dBm")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "link")
+                    if !bluetooth.controllers.isEmpty {
+                        Text("Connected controllers")
+                            .font(.title3.bold())
+                        ForEach(bluetooth.controllers) { controller in
+                            ControllerCard(controller: controller) {
+                                bluetooth.disconnect(id: controller.id)
                             }
                         }
                     }
-                    .listStyle(.plain)
-                }
 
-                Divider()
-                Text("Activity log")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if !bluetooth.devices.isEmpty {
+                        Text("Nearby devices")
+                            .font(.title3.bold())
+                        ForEach(bluetooth.devices) { device in
+                            Button { bluetooth.connect(to: device) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: icon(for: device.kind))
+                                        .font(.title2)
+                                        .frame(width: 34)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(device.name)
+                                            .font(.headline)
+                                            .foregroundColor(.primary)
+                                        Text("\(device.kind.rawValue) · Signal \(device.rssi) dBm")
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "link")
+                                        .foregroundColor(.accentColor)
+                                }
+                                .padding(12)
+                                .background(Color(.secondarySystemBackground))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    } else {
+                        Text("No devices found yet. Tap Scan, then put your controller into Bluetooth pairing mode.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
 
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Activity log").font(.title3.bold())
                         ForEach(Array(bluetooth.logs.enumerated()), id: \.offset) { _, line in
                             Text(line)
                                 .font(.system(.caption2, design: .monospaced))
@@ -88,14 +75,183 @@ struct ContentView: View {
                                 .textSelection(.enabled)
                         }
                     }
+                    .padding(12)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .frame(maxHeight: 170)
-                .padding(8)
-                .background(Color(.secondarySystemBackground))
-                .cornerRadius(10)
+                .padding()
             }
-            .padding()
             .navigationTitle("Controller Bridge")
+        }
+    }
+
+    private var statusCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Bluetooth status", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.headline)
+            Text(bluetooth.status)
+                .font(.subheadline)
+                .foregroundColor(.secondary)
+            Text("\(bluetooth.controllers.count) connected controller(s)")
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.accentColor)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding()
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func icon(for kind: ControllerKind) -> String {
+        switch kind {
+        case .joyCon2Left, .joyCon2Right: return "gamecontroller"
+        case .proController2: return "gamecontroller.fill"
+        case .unknown: return "questionmark.circle"
+        }
+    }
+}
+
+private struct ControllerCard: View {
+    let controller: ConnectedController
+    let disconnect: () -> Void
+    @State private var verifying = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Image(systemName: controller.kind == .proController2 ? "gamecontroller.fill" : "gamecontroller")
+                    .font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(controller.kind.rawValue).font(.headline)
+                    Text(controller.name).font(.caption).foregroundColor(.secondary)
+                }
+                Spacer()
+                Label("Connected", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(.green)
+            }
+
+            Divider()
+
+            if controller.kind == .proController2 {
+                ProController2View(controller: controller, verifying: $verifying)
+            } else if controller.kind == .joyCon2Left || controller.kind == .joyCon2Right {
+                JoyCon2View(controller: controller, verifying: $verifying)
+            } else {
+                InputReportView(controller: controller, verifying: $verifying)
+            }
+
+            HStack {
+                Button {
+                    verifying.toggle()
+                } label: {
+                    Label(verifying ? "Stop verification" : "Verify controller inputs",
+                          systemImage: verifying ? "stop.circle" : "play.circle")
+                }
+                .buttonStyle(.borderedProminent)
+
+                Spacer()
+
+                Button("Disconnect", role: .destructive, action: disconnect)
+                    .buttonStyle(.bordered)
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct JoyCon2View: View {
+    let controller: ConnectedController
+    @Binding var verifying: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(controller.kind == .joyCon2Left ? "LEFT JOY-CON 2" : "RIGHT JOY-CON 2")
+                .font(.caption.bold())
+                .foregroundColor(.secondary)
+            HStack {
+                ForEach(buttonNames, id: \.self) { name in
+                    Text(name)
+                        .font(.caption2.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color(.tertiarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            InputReportView(controller: controller, verifying: $verifying)
+        }
+    }
+
+    private var buttonNames: [String] {
+        controller.kind == .joyCon2Left
+            ? ["L", "ZL", "－", "◀", "▲", "▼", "▶", "SL", "SR"]
+            : ["R", "ZR", "＋", "A", "B", "X", "Y", "SL", "SR"]
+    }
+}
+
+private struct ProController2View: View {
+    let controller: ConnectedController
+    @Binding var verifying: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("PRO CONTROLLER 2")
+                .font(.caption.bold())
+                .foregroundColor(.secondary)
+            HStack {
+                ForEach(["＋", "－", "HOME", "CAPTURE"], id: \.self) { name in
+                    Text(name)
+                        .font(.caption2.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color(.tertiarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            HStack {
+                ForEach(["L", "ZL", "R", "ZR", "A", "B", "X", "Y", "D-PAD"], id: \.self) { name in
+                    Text(name)
+                        .font(.caption2.bold())
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color(.tertiarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                }
+            }
+            InputReportView(controller: controller, verifying: $verifying)
+        }
+    }
+}
+
+private struct InputReportView: View {
+    let controller: ConnectedController
+    @Binding var verifying: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Text("Input report monitor").font(.subheadline.bold())
+                Spacer()
+                Text(verifying ? "Listening" : "Ready")
+                    .font(.caption.weight(.semibold))
+                    .foregroundColor(verifying ? .green : .secondary)
+            }
+            Text("Reports received: \(verifying ? controller.reportCount : 0)")
+                .font(.caption)
+                .foregroundColor(.secondary)
+            Text(verifying ? (controller.latestReport ?? "Waiting for controller report…") : "Start verification to monitor incoming Bluetooth reports.")
+                .font(.system(.caption2, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(9)
+                .background(Color(.tertiarySystemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            Text("Button and stick labels are a layout guide. Live decoded button states and stick coordinates require the verified Switch 2 report protocol.")
+                .font(.caption2)
+                .foregroundColor(.secondary)
         }
     }
 }
