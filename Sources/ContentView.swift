@@ -230,14 +230,6 @@ private struct InputReportView: View {
     let controller: ConnectedController
     @Binding var verifying: Bool
 
-    private func stickReadout(_ title: String, x: Int, y: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption.bold())
-            Text("X: \\(x)  Y: \\(y)")
-                .font(.system(.caption2, design: .monospaced))
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
@@ -250,28 +242,14 @@ private struct InputReportView: View {
             Text("Reports received: \(verifying ? controller.reportCount : 0)")
                 .font(.caption)
                 .foregroundColor(.secondary)
-            if verifying, let state = controller.inputState {
-                Text(state.pressedButtons.isEmpty ? "No buttons pressed" : "Pressed: " + state.pressedButtons.sorted().joined(separator: ", "))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(state.pressedButtons.isEmpty ? .secondary : .green)
-                HStack {
-                    stickReadout("Left stick", x: state.leftStickX, y: state.leftStickY)
-                    Spacer()
-                    stickReadout("Right stick", x: state.rightStickX, y: state.rightStickY)
-                }
-            } else if verifying {
-                Text("Waiting for a report matching the experimental decoder…")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-            Text(verifying ? (controller.latestReport ?? "No raw report yet") : "Start verification to monitor incoming Bluetooth reports.")
+            Text(verifying ? (controller.latestReport ?? "Waiting for controller report…") : "Start verification to monitor incoming Bluetooth reports.")
                 .font(.system(.caption2, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(9)
                 .background(Color(.tertiarySystemBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-            Text("Decoder is experimental. The Switch 2 report layout and characteristic mapping must be validated with real controller captures; displayed states may be inaccurate until then.")
+            Text("Button and stick labels are a layout guide. Live decoded button states and stick coordinates require the verified Switch 2 report protocol.")
                 .font(.caption2)
                 .foregroundColor(.secondary)
         }
