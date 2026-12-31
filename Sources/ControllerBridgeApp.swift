@@ -4,7 +4,7 @@ import SwiftUI
 struct ControllerBridgeApp: App {
     var body: some Scene {
         WindowGroup {
-            Text("ControllerBridge")
+            ContentView()
         }
     }
 }
