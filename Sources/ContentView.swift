@@ -256,13 +256,18 @@ private struct ButtonIndicator: View {
             .foregroundColor(isPressed ? .white : .primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 9)
-            .background(isPressed ? Color.green : Color(.tertiarySystemBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 7))
+            .background {
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(isPressed ? Color(red: 0.02, green: 0.30, blue: 0.92) : Color(.tertiarySystemBackground))
+                    .shadow(color: isPressed ? Color.blue.opacity(0.95) : .clear, radius: isPressed ? 12 : 0)
+                    .shadow(color: isPressed ? Color.cyan.opacity(0.65) : .clear, radius: isPressed ? 4 : 0)
+            }
             .overlay(
                 RoundedRectangle(cornerRadius: 7)
-                    .stroke(isPressed ? Color.green : Color.clear, lineWidth: 1.5)
+                    .stroke(isPressed ? Color.cyan : Color.clear, lineWidth: 1.5)
             )
-            .animation(.easeOut(duration: 0.08), value: isPressed)
+            .scaleEffect(isPressed ? 1.035 : 1.0)
+            .animation(.easeOut(duration: 0.10), value: isPressed)
     }
 }
 
