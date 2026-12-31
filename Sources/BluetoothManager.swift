@@ -31,12 +31,19 @@ struct BluetoothDevice: Identifiable {
     var kind: ControllerKind { ControllerKind.identify(name) }
 }
 
+struct Switch2DecodedInput {
+    let pressedButtons: [String]
+    let leftStick: String
+    let rightStick: String
+}
+
 struct ConnectedController: Identifiable {
     let id: UUID
     let name: String
     let kind: ControllerKind
     let latestReport: String?
     let reportCount: Int
+    let decodedInput: Switch2DecodedInput?
     let isConnected: Bool
 }
 
@@ -51,6 +58,8 @@ final class BluetoothManager: NSObject, ObservableObject {
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var latestReports: [UUID: String] = [:]
     private var reportCounts: [UUID: Int] = [:]
+    private var decodedInputs: [UUID: Switch2DecodedInput] = [:]
+    private var lastLoggedButtonStates: [UUID: String] = [:]
     private var lastReportLogTimes: [String: Date] = [:]
     private var connectedIDs = Set<UUID>()
 
@@ -146,9 +155,56 @@ final class BluetoothManager: NSObject, ObservableObject {
                 kind: ControllerKind.identify(name),
                 latestReport: latestReports[id],
                 reportCount: reportCounts[id, default: 0],
+                decodedInput: decodedInputs[id],
                 isConnected: peripheral.state == .connected
             )
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func decodeInputReport(_ data: Data) -> Switch2DecodedInput? {
+        // Switch 2 BLE input reports carry a 32-bit little-endian button
+        // bitmap at bytes 4...7. Stick pairs are packed as 12-bit X/Y values.
+        guard data.count >= 16 else { return nil }
+
+        let buttons = UInt32(data[4])
+            | (UInt32(data[5]) << 8)
+            | (UInt32(data[6]) << 16)
+            | (UInt32(data[7]) << 24)
+
+        let buttonMap: [(UInt32, String)] = [
+            (0x00000001, "Y"), (0x00000002, "X"),
+            (0x00000004, "B"), (0x00000008, "A"),
+            (0x00000010, "SR (R)"), (0x00000020, "SL (R)"),
+            (0x00000040, "R"), (0x00000080, "ZR"),
+            (0x00000100, "－"), (0x00000200, "＋"),
+            (0x00000400, "R Stick"), (0x00000800, "L Stick"),
+            (0x00001000, "HOME"), (0x00002000, "CAPTURE"),
+            (0x00004000, "C"), (0x00010000, "D-Pad Down"),
+            (0x00020000, "D-Pad Up"), (0x00040000, "D-Pad Right"),
+            (0x00080000, "D-Pad Left"), (0x00100000, "SR (L)"),
+            (0x00200000, "SL (L)"), (0x00400000, "L"),
+            (0x00800000, "ZL"), (0x01000000, "GR"),
+            (0x02000000, "GL")
+        ]
+
+        let pressed = buttonMap.compactMap { mask, name in
+            (buttons & mask) != 0 ? name : nil
+        }
+
+        func stick(at offset: Int) -> String {
+            let packed = UInt32(data[offset])
+                | (UInt32(data[offset + 1]) << 8)
+                | (UInt32(data[offset + 2]) << 16)
+            let x = packed & 0x0FFF
+            let y = (packed >> 12) & 0x0FFF
+            return "X: \\(x)  Y: \\(y)"
+        }
+
+        return Switch2DecodedInput(
+            pressedButtons: pressed,
+            leftStick: stick(at: 10),
+            rightStick: stick(at: 13)
+        )
     }
 
     private func inspect(_ peripheral: CBPeripheral) {
@@ -220,6 +276,8 @@ extension BluetoothManager: CBCentralManagerDelegate {
         connectedIDs.remove(peripheral.identifier)
         latestReports.removeValue(forKey: peripheral.identifier)
         reportCounts.removeValue(forKey: peripheral.identifier)
+        decodedInputs.removeValue(forKey: peripheral.identifier)
+        lastLoggedButtonStates.removeValue(forKey: peripheral.identifier)
         status = "Disconnected: \(peripheral.name ?? "controller")."
         addLog(status)
         refreshControllers()
@@ -269,6 +327,16 @@ extension BluetoothManager: CBPeripheralDelegate {
         let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
         latestReports[peripheral.identifier] = hex
         reportCounts[peripheral.identifier, default: 0] += 1
+
+        if characteristic.uuid == CBUUID(string: "ab7de9be-89fe-49ad-828f-118f09df7fd2"),
+           let decoded = decodeInputReport(data) {
+            decodedInputs[peripheral.identifier] = decoded
+            let state = decoded.pressedButtons.isEmpty ? "None" : decoded.pressedButtons.joined(separator: ", ")
+            if lastLoggedButtonStates[peripheral.identifier] != state {
+                lastLoggedButtonStates[peripheral.identifier] = state
+                addLog("\\(peripheral.name ?? "Controller") buttons: \\(state)")
+            }
+        }
         refreshControllers()
 
         // Raw input notifications can arrive many times per second. Keep the
