@@ -38,6 +38,7 @@ struct ConnectedController: Identifiable {
     let latestReport: String?
     let reportCount: Int
     let isConnected: Bool
+    let inputState: Switch2InputState?
 }
 
 final class BluetoothManager: NSObject, ObservableObject {
@@ -51,7 +52,10 @@ final class BluetoothManager: NSObject, ObservableObject {
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var latestReports: [UUID: String] = [:]
     private var reportCounts: [UUID: Int] = [:]
+    private var inputStates: [UUID: Switch2InputState] = [:]
+    private var previousButtons: [UUID: Set<String>] = [:]
     private var connectedIDs = Set<UUID>()
+    private let commonInputReportUUID = CBUUID(string: "ab7de9be-89fe-49ad-828f-118f09df7fd2")
 
     override init() {
         super.init()
@@ -145,7 +149,8 @@ final class BluetoothManager: NSObject, ObservableObject {
                 kind: ControllerKind.identify(name),
                 latestReport: latestReports[id],
                 reportCount: reportCounts[id, default: 0],
-                isConnected: peripheral.state == .connected
+                isConnected: peripheral.state == .connected,
+                inputState: inputStates[id]
             )
         }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
@@ -219,6 +224,8 @@ extension BluetoothManager: CBCentralManagerDelegate {
         connectedIDs.remove(peripheral.identifier)
         latestReports.removeValue(forKey: peripheral.identifier)
         reportCounts.removeValue(forKey: peripheral.identifier)
+        inputStates.removeValue(forKey: peripheral.identifier)
+        previousButtons.removeValue(forKey: peripheral.identifier)
         status = "Disconnected: \(peripheral.name ?? "controller")."
         addLog(status)
         refreshControllers()
@@ -268,6 +275,22 @@ extension BluetoothManager: CBPeripheralDelegate {
         let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
         latestReports[peripheral.identifier] = hex
         reportCounts[peripheral.identifier, default: 0] += 1
+
+        if characteristic.uuid == commonInputReportUUID {
+            if let decoded = Switch2InputState.decode(data) {
+                let oldButtons = previousButtons[peripheral.identifier, default: []]
+                for name in decoded.pressedButtons.subtracting(oldButtons).sorted() {
+                    addLog("Button pressed: \(name) on \(peripheral.name ?? "controller").")
+                }
+                for name in oldButtons.subtracting(decoded.pressedButtons).sorted() {
+                    addLog("Button released: \(name) on \(peripheral.name ?? "controller").")
+                }
+                previousButtons[peripheral.identifier] = decoded.pressedButtons
+                inputStates[peripheral.identifier] = decoded
+            } else {
+                addLog("Input report from \(peripheral.name ?? "controller") had unexpected length: \(data.count) bytes.")
+            }
+        }
         refreshControllers()
         addLog("Report from \(peripheral.name ?? "controller") [\(characteristic.uuid)]: \(hex)")
     }
