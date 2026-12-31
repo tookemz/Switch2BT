@@ -47,7 +47,6 @@ final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var logs: [String] = []
     @Published private(set) var isScanning = false
 
-    private let restorationIdentifier = "com.controllerbridge.central"
     private var central: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
     private var latestReports: [UUID: String] = [:]
@@ -58,8 +57,7 @@ final class BluetoothManager: NSObject, ObservableObject {
         super.init()
         central = CBCentralManager(
             delegate: self,
-            queue: .main,
-            options: [CBCentralManagerOptionRestoreIdentifierKey: restorationIdentifier]
+            queue: .main
         )
         addLog("Controller Bridge ready.")
     }
