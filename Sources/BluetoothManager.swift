@@ -334,7 +334,7 @@ extension BluetoothManager: CBPeripheralDelegate {
             let state = decoded.pressedButtons.isEmpty ? "None" : decoded.pressedButtons.joined(separator: ", ")
             if lastLoggedButtonStates[peripheral.identifier] != state {
                 lastLoggedButtonStates[peripheral.identifier] = state
-                addLog("\\(peripheral.name ?? "Controller") buttons: \\(state)")
+                addLog("\(peripheral.name ?? "Controller") buttons: \(state)")
             }
         }
         refreshControllers()
