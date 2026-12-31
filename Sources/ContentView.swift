@@ -229,26 +229,58 @@ private struct ProController2View: View {
 private struct InputReportView: View {
     let controller: ConnectedController
     @Binding var verifying: Bool
+    @State private var isFrozen = false
+    @State private var frozenReport: String?
+    @State private var frozenCount = 0
+
+    private var displayedReport: String {
+        if isFrozen {
+            return frozenReport ?? "No report captured yet."
+        }
+        return controller.latestReport ?? "Waiting for controller report…"
+    }
+
+    private var displayedCount: Int {
+        isFrozen ? frozenCount : controller.reportCount
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Text("Input report monitor").font(.subheadline.bold())
                 Spacer()
-                Text(verifying ? "Listening" : "Ready")
+                Text(verifying ? (isFrozen ? "Frozen" : "Live") : "Ready")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(verifying ? .green : .secondary)
             }
-            Text("Reports received: \(verifying ? controller.reportCount : 0)")
+            Text("Reports received: \(verifying ? displayedCount : 0)")
                 .font(.caption)
                 .foregroundColor(.secondary)
-            Text(verifying ? (controller.latestReport ?? "Waiting for controller report…") : "Start verification to monitor incoming Bluetooth reports.")
+            Text(verifying ? displayedReport : "Start verification to monitor incoming Bluetooth reports.")
                 .font(.system(.caption2, design: .monospaced))
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(9)
                 .background(Color(.tertiarySystemBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack {
+                Button(isFrozen ? "Resume live" : "Freeze report") {
+                    if isFrozen {
+                        isFrozen = false
+                    } else {
+                        frozenReport = controller.latestReport
+                        frozenCount = controller.reportCount
+                        isFrozen = true
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(!verifying || controller.latestReport == nil && !isFrozen)
+                if isFrozen {
+                    Text("Display paused; Bluetooth capture continues.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+            }
             Text("Button and stick labels are a layout guide. Live decoded button states and stick coordinates require the verified Switch 2 report protocol.")
                 .font(.caption2)
                 .foregroundColor(.secondary)
