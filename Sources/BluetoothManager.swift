@@ -2,25 +2,65 @@ import Foundation
 import CoreBluetooth
 import Combine
 
+enum ControllerKind: String {
+    case joyCon2Left = "Joy-Con 2 (Left)"
+    case joyCon2Right = "Joy-Con 2 (Right)"
+    case proController2 = "Pro Controller 2"
+    case unknown = "Nintendo controller"
+
+    static func identify(_ name: String) -> ControllerKind {
+        let value = name.lowercased()
+        if value.contains("pro") && value.contains("controller") && (value.contains("2") || value.contains("switch")) {
+            return .proController2
+        }
+        if value.contains("joy") && (value.contains("2") || value.contains("switch")) {
+            if value.contains("(l)") || value.contains("left") { return .joyCon2Left }
+            if value.contains("(r)") || value.contains("right") { return .joyCon2Right }
+            return .joyCon2Left
+        }
+        return .unknown
+    }
+}
+
 struct BluetoothDevice: Identifiable {
     let id: UUID
     let name: String
     let rssi: Int
     let peripheral: CBPeripheral
+
+    var kind: ControllerKind { ControllerKind.identify(name) }
+}
+
+struct ConnectedController: Identifiable {
+    let id: UUID
+    let name: String
+    let kind: ControllerKind
+    let latestReport: String?
+    let reportCount: Int
+    let isConnected: Bool
 }
 
 final class BluetoothManager: NSObject, ObservableObject {
     @Published private(set) var status = "Starting Bluetooth…"
     @Published private(set) var devices: [BluetoothDevice] = []
+    @Published private(set) var controllers: [ConnectedController] = []
     @Published private(set) var logs: [String] = []
-    @Published private(set) var connectedName: String?
+    @Published private(set) var isScanning = false
 
+    private let restorationIdentifier = "com.controllerbridge.central"
     private var central: CBCentralManager!
     private var peripherals: [UUID: CBPeripheral] = [:]
+    private var latestReports: [UUID: String] = [:]
+    private var reportCounts: [UUID: Int] = [:]
+    private var connectedIDs = Set<UUID>()
 
     override init() {
         super.init()
-        central = CBCentralManager(delegate: self, queue: .main)
+        central = CBCentralManager(
+            delegate: self,
+            queue: .main,
+            options: [CBCentralManagerOptionRestoreIdentifierKey: restorationIdentifier]
+        )
         addLog("Controller Bridge ready.")
     }
 
@@ -32,29 +72,50 @@ final class BluetoothManager: NSObject, ObservableObject {
         }
         devices.removeAll()
         status = "Scanning for Bluetooth devices…"
-        addLog("Scanning started. Put the controller in pairing mode.")
-        central.scanForPeripherals(withServices: nil,
-                                   options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        isScanning = true
+        addLog("Scanning started. Put each controller in pairing mode.")
+        central.scanForPeripherals(
+            withServices: nil,
+            options: [CBCentralManagerScanOptionAllowDuplicatesKey: false]
+        )
     }
 
     func stopScan() {
         central.stopScan()
-        if central.state == .poweredOn {
-            status = "Scan stopped."
-        }
+        isScanning = false
+        if central.state == .poweredOn { status = "Scan stopped." }
         addLog("Scanning stopped.")
     }
 
     func connect(to device: BluetoothDevice) {
-        stopScan()
+        guard central.state == .poweredOn else {
+            status = bluetoothStateDescription
+            return
+        }
+        peripherals[device.id] = device.peripheral
+        guard device.peripheral.state != .connected,
+              device.peripheral.state != .connecting else { return }
         status = "Connecting to \(device.name)…"
-        addLog("Connecting to \(device.name) (\(device.id.uuidString))")
+        addLog("Connecting to \(device.name) (\(device.id.uuidString)).")
+        // Keep scanning so a second Joy-Con can be discovered and connected.
         central.connect(device.peripheral, options: nil)
     }
 
-    func disconnect() {
-        guard let peripheral = peripherals.values.first(where: { $0.state == .connected }) else { return }
+    func disconnect(id: UUID) {
+        guard let peripheral = peripherals[id] else { return }
         central.cancelPeripheralConnection(peripheral)
+    }
+
+    func disconnectAll() {
+        for id in connectedIDs {
+            if let peripheral = peripherals[id] {
+                central.cancelPeripheralConnection(peripheral)
+            }
+        }
+    }
+
+    func controllerName(for id: UUID) -> String {
+        peripherals[id]?.name ?? "Controller"
     }
 
     private var bluetoothStateDescription: String {
@@ -73,14 +134,49 @@ final class BluetoothManager: NSObject, ObservableObject {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         logs.insert("[\(formatter.string(from: Date()))] \(message)", at: 0)
-        if logs.count > 80 { logs.removeLast(logs.count - 80) }
+        if logs.count > 100 { logs.removeLast(logs.count - 100) }
+    }
+
+    private func refreshControllers() {
+        controllers = connectedIDs.compactMap { id in
+            guard let peripheral = peripherals[id] else { return nil }
+            let name = peripheral.name ?? "Bluetooth controller"
+            return ConnectedController(
+                id: id,
+                name: name,
+                kind: ControllerKind.identify(name),
+                latestReport: latestReports[id],
+                reportCount: reportCounts[id, default: 0],
+                isConnected: peripheral.state == .connected
+            )
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    private func inspect(_ peripheral: CBPeripheral) {
+        peripheral.delegate = self
+        peripheral.discoverServices(nil)
     }
 }
 
 extension BluetoothManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         status = bluetoothStateDescription
+        if central.state != .poweredOn { isScanning = false }
         addLog(status)
+    }
+
+    func centralManager(_ central: CBCentralManager,
+                        willRestoreState dict: [String: Any]) {
+        let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral] ?? []
+        addLog("CoreBluetooth restored \(restored.count) peripheral(s).")
+        for peripheral in restored {
+            peripherals[peripheral.identifier] = peripheral
+            if peripheral.state == .connected {
+                connectedIDs.insert(peripheral.identifier)
+                inspect(peripheral)
+            }
+        }
+        refreshControllers()
     }
 
     func centralManager(_ central: CBCentralManager,
@@ -105,26 +201,29 @@ extension BluetoothManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        connectedName = peripheral.name ?? "Bluetooth device"
-        status = "Connected to \(connectedName ?? "device"). Discovering services…"
-        addLog("Connected to \(connectedName ?? "device").")
-        peripheral.delegate = self
-        peripheral.discoverServices(nil)
+        connectedIDs.insert(peripheral.identifier)
+        status = "Connected to \(peripheral.name ?? "controller"). Discovering services…"
+        addLog("Connected: \(peripheral.name ?? peripheral.identifier.uuidString).")
+        inspect(peripheral)
+        refreshControllers()
     }
 
     func centralManager(_ central: CBCentralManager,
                         didFailToConnect peripheral: CBPeripheral,
                         error: Error?) {
         status = "Connection failed."
-        addLog("Connection failed: \(error?.localizedDescription ?? "Unknown error")")
+        addLog("Connection failed for \(peripheral.name ?? "controller"): \(error?.localizedDescription ?? "Unknown error")")
     }
 
     func centralManager(_ central: CBCentralManager,
                         didDisconnectPeripheral peripheral: CBPeripheral,
                         error: Error?) {
-        connectedName = nil
-        status = "Disconnected."
-        addLog("Disconnected: \(error?.localizedDescription ?? "no error details")")
+        connectedIDs.remove(peripheral.identifier)
+        latestReports.removeValue(forKey: peripheral.identifier)
+        reportCounts.removeValue(forKey: peripheral.identifier)
+        status = "Disconnected: \(peripheral.name ?? "controller")."
+        addLog(status)
+        refreshControllers()
     }
 }
 
@@ -135,7 +234,7 @@ extension BluetoothManager: CBPeripheralDelegate {
             return
         }
         let services = peripheral.services ?? []
-        addLog("Discovered \(services.count) service(s).")
+        addLog("\(peripheral.name ?? "Controller"): discovered \(services.count) service(s).")
         for service in services {
             addLog("Service: \(service.uuid)")
             peripheral.discoverCharacteristics(nil, for: service)
@@ -149,11 +248,9 @@ extension BluetoothManager: CBPeripheralDelegate {
             addLog("Characteristic discovery error: \(error.localizedDescription)")
             return
         }
-        let characteristics = service.characteristics ?? []
-        addLog("\(service.uuid): \(characteristics.count) characteristic(s).")
-        for characteristic in characteristics {
-            addLog("  Characteristic: \(characteristic.uuid), properties: \(characteristic.properties)")
-            if characteristic.properties.contains(.notify) {
+        for characteristic in service.characteristics ?? [] {
+            addLog("\(service.uuid) characteristic: \(characteristic.uuid), properties: \(characteristic.properties)")
+            if characteristic.properties.contains(.notify) || characteristic.properties.contains(.indicate) {
                 peripheral.setNotifyValue(true, for: characteristic)
             }
             if characteristic.properties.contains(.read) {
@@ -169,8 +266,11 @@ extension BluetoothManager: CBPeripheralDelegate {
             addLog("Read/notify error for \(characteristic.uuid): \(error.localizedDescription)")
             return
         }
-        guard let data = characteristic.value else { return }
+        guard let data = characteristic.value, !data.isEmpty else { return }
         let hex = data.map { String(format: "%02X", $0) }.joined(separator: " ")
-        addLog("Data \(characteristic.uuid): \(hex)")
+        latestReports[peripheral.identifier] = hex
+        reportCounts[peripheral.identifier, default: 0] += 1
+        refreshControllers()
+        addLog("Report from \(peripheral.name ?? "controller") [\(characteristic.uuid)]: \(hex)")
     }
 }
