@@ -197,7 +197,7 @@ final class BluetoothManager: NSObject, ObservableObject {
                 | (UInt32(data[offset + 2]) << 16)
             let x = packed & 0x0FFF
             let y = (packed >> 12) & 0x0FFF
-            return "X: \\(x)  Y: \\(y)"
+            return "X: \(x)  Y: \(y)"
         }
 
         return Switch2DecodedInput(
