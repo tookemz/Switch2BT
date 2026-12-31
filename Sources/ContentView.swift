@@ -281,9 +281,22 @@ private struct InputReportView: View {
                         .foregroundColor(.secondary)
                 }
             }
-            Text("Button and stick labels are a layout guide. Live decoded button states and stick coordinates require the verified Switch 2 report protocol.")
-                .font(.caption2)
-                .foregroundColor(.secondary)
+            if let decoded = controller.decodedInput {
+                Text("Pressed: " + (decoded.pressedButtons.isEmpty ? "None" : decoded.pressedButtons.joined(separator: ", ")))
+                    .font(.subheadline.bold())
+                    .foregroundColor(decoded.pressedButtons.isEmpty ? .secondary : .green)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("Left stick  •  " + decoded.leftStick)
+                    .font(.caption.monospaced())
+                    .foregroundColor(.secondary)
+                Text("Right stick •  " + decoded.rightStick)
+                    .font(.caption.monospaced())
+                    .foregroundColor(.secondary)
+            } else {
+                Text("Waiting for a valid Switch 2 input report (at least 16 bytes).")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
         }
     }
 }
